@@ -154,14 +154,14 @@ a { color: var(--event-primary); }
 
 /* ── Signature corners ──────────────────────────────── */
 .sig-nova {
-  position: fixed; right: 10px; bottom: 10px; z-index: 20;
+  position: fixed; right: 10px; bottom: 10px; z-index: 40;
   display: flex; align-items: center; gap: 6px;
   font-size: .7rem; font-weight: 800; color: var(--orange);
   text-decoration: none; opacity: .9;
 }
 .sig-nova img { width: 26px; height: 26px; }
 .sig-sponsor {
-  position: fixed; left: 10px; bottom: 12px; z-index: 20;
+  position: fixed; left: 10px; bottom: 12px; z-index: 40;
   font-size: .72rem; font-weight: 700; color: var(--muted);
 }
 

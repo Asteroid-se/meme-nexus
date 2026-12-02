@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { EventInfo } from '../lib/api'
 import { DEMO_DURATION, DemoScene } from './DemoScene'
 import { introSeenKey } from '../lib/intro'
+import { Signature } from '../components/Signature'
 
 const PAGE_MS = 5000
 const PAGES = 3
@@ -90,6 +91,7 @@ export function StoryIntro({ event, canSkip, onDone }: Props) {
 
         {page === 2 && <DemoScene key="p2" onFinish={finish} />}
       </div>
+      <Signature sponsorName={event.sponsorName} />
     </div>
   )
 }
