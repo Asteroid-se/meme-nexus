@@ -3,8 +3,7 @@
 --  Kaynak: docs/assets/eral-mun-2026-roller.txt (rol ve isimler aynen)
 --  0001'den sonra uygulanır; normalize_name / title_case_tr için
 --  0003_game_rpcs.sql'in de uygulanmış olması gerekir.
---  logo_url: ERAL logosu event-assets kovasına yüklenince güncellenmeli:
---    update events set logo_url = '<public url>' where slug = 'eral';
+--  logo_url: uygulamanın kendi sunduğu public/brand/eral-mun-2026-logo.jpg
 -- ═════════════════════════════════════════════════════════════
 do $$
 declare
@@ -35,7 +34,7 @@ declare
 begin
   insert into events (slug, name, logo_url, primary_color, host_name_possessive, sponsor_name,
                       reward_text, play_limit, cert_bands, is_active)
-  values ('eral', 'ERAL MUN 2026', null, '#C8102E', 'Çağrı''nın', 'Deniz Tek', null, 3,
+  values ('eral', 'ERAL MUN 2026', '/brand/eral-mun-2026-logo.jpg', '#C8102E', 'Çağrı''nın', 'Deniz Tek', null, 3,
           '[{"min":10,"max":10,"title":"Meme Kültür Bakanı","image":"/img/gigachad.png"},
             {"min":7,"max":9,"title":"Kıdemli Memeci","image":"/img/gigachad.png"},
             {"min":4,"max":6,"title":"Stajyer Memeci","image":"/brand/nova-edge-asteroid.svg"},

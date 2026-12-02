@@ -85,7 +85,8 @@ Panel → Memeler:
 `0002_seed_eral.sql` dosyasını şablon olarak kopyala ve şunları değiştir:
 `slug`, `name`, `primary_color`, `host_name_possessive` (örn. `Ayşe'nin`),
 `sponsor_name`, `play_limit`, `reward_text`, `cert_bands`, önemli roller ve
-kişiler, normal roller. Logo için dosyayı `event-assets` kovasına yükle ve:
+kişiler, normal roller. Logo için dosyayı `public/brand/` altına koyup
+`'/brand/<dosya>'` yolunu kullanabilir ya da `event-assets` kovasına yükleyip:
 
 ```sql
 update events
