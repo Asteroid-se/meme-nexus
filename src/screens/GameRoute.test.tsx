@@ -55,10 +55,10 @@ describe('GameRoute', () => {
     api.startGame.mockResolvedValue({
       sessionId: 's1',
       remainingAfter: 2,
-      questions: [{ no: 1, imageUrl: 'https://example.com/1.png', options: ['A', 'B', 'C', 'D'] }],
+      questions: [{ no: 1, imageUrl: 'https://example.com/1.png', options: ['A', 'B', 'C', 'D'], mediaType: 'image', videoUrl: null, prompt: null }],
     })
     api.markShown.mockResolvedValue(undefined)
-    api.submitAnswer.mockResolvedValue({ isCorrect: true, correctIndex: 0 })
+    api.submitAnswer.mockResolvedValue({ isCorrect: true, correctIndex: 0, revealUrl: null })
     api.finishGame.mockResolvedValue({
       score: 7, totalMs: 40000, certificateNo: 42, rank: 3, fullName: 'Deniz Kaya', role: 'Delege', remaining: 2,
     })

@@ -19,9 +19,17 @@ export type EventInfo = {
 }
 
 export type Person = { personId: string; displayName: string; isSponsor: boolean }
-export type Question = { no: number; imageUrl: string; options: string[] }
+export type MediaType = 'image' | 'video'
+export type Question = {
+  no: number
+  imageUrl: string
+  options: string[]
+  mediaType: MediaType
+  videoUrl: string | null
+  prompt: string | null
+}
 export type StartedGame = { sessionId: string; remainingAfter: number; questions: Question[] }
-export type AnswerResult = { isCorrect: boolean; correctIndex: number }
+export type AnswerResult = { isCorrect: boolean; correctIndex: number; revealUrl: string | null }
 export type FinishResult = {
   score: number
   totalMs: number
@@ -121,14 +129,32 @@ export async function getRemainingPlays(a: IdentityArgs): Promise<number> {
 export type StartArgs = IdentityArgs & { role: string }
 
 export async function startGame(a: StartArgs): Promise<StartedGame> {
-  const g = await call<{ session_id: string; remaining_after: number; questions: { no: number; image_url: string; options: string[] }[] }>(
+  const g = await call<{
+    session_id: string
+    remaining_after: number
+    questions: {
+      no: number
+      image_url: string
+      options: string[]
+      media_type?: MediaType | null
+      video_url?: string | null
+      prompt?: string | null
+    }[]
+  }>(
     'start_game',
     { p_slug: a.slug, p_role: a.role, p_person_id: a.personId, p_full_name: a.fullName, p_device_id: a.deviceId },
   )
   return {
     sessionId: g.session_id,
     remainingAfter: g.remaining_after,
-    questions: g.questions.map((q) => ({ no: q.no, imageUrl: q.image_url, options: q.options })),
+    questions: g.questions.map((q) => ({
+      no: q.no,
+      imageUrl: q.image_url,
+      options: q.options,
+      mediaType: q.media_type === 'video' && q.video_url ? 'video' : 'image',
+      videoUrl: q.video_url ?? null,
+      prompt: q.prompt ?? null,
+    })),
   }
 }
 
@@ -137,12 +163,12 @@ export async function markShown(sessionId: string, no: number): Promise<void> {
 }
 
 export async function submitAnswer(sessionId: string, no: number, choice: number | null): Promise<AnswerResult> {
-  const r = await call<{ is_correct: boolean; correct_index: number }>('submit_answer', {
+  const r = await call<{ is_correct: boolean; correct_index: number; reveal_url?: string | null }>('submit_answer', {
     p_session: sessionId,
     p_no: no,
     p_choice: choice,
   })
-  return { isCorrect: r.is_correct, correctIndex: r.correct_index }
+  return { isCorrect: r.is_correct, correctIndex: r.correct_index, revealUrl: r.reveal_url ?? null }
 }
 
 export async function useJoker(sessionId: string, no: number, joker: 'fifty' | 'crowd'): Promise<JokerResult> {

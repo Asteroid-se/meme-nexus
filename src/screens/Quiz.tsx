@@ -14,11 +14,25 @@ import { Signature } from '../components/Signature'
 
 const QUESTION_MS = 10_000
 const REVEAL_MS = 1_000
+const REVEAL_VIDEO_MAX_MS = 8_000
 
 type Props = { game: StartedGame; event: EventInfo; onFinish: (r: FinishResult) => void }
 type Joker = 'fifty' | 'crowd'
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** play() tarayıcı izin vermezse false döner (jsdom'da da sessizce geçer). */
+function tryPlay(v: HTMLVideoElement | null, onBlocked: () => void) {
+  if (!v) return
+  try {
+    const p = v.play() as Promise<void> | undefined
+    p?.catch((e: unknown) => {
+      if (e instanceof Error && e.name === 'NotAllowedError') onBlocked()
+    })
+  } catch {
+    /* oynatılamıyorsa error olayı zaten düşer */
+  }
+}
 
 export function Quiz({ game, event, onFinish }: Props) {
   const total = game.questions.length
@@ -34,6 +48,8 @@ export function Quiz({ game, event, onFinish }: Props) {
   const [used, setUsed] = useState<Record<Joker, boolean>>({ fifty: false, crowd: false })
   const [streak, setStreak] = useState(0)
   const [finishing, setFinishing] = useState<'no' | 'busy' | 'error'>('no')
+  const [videoFailed, setVideoFailed] = useState(false)
+  const [needTap, setNeedTap] = useState(false)
 
   // Senkron kilitler: çift dokunma / zamanlayıcı yarışında yalnız ilk gönderim geçer
   const idxRef = useRef(0)
@@ -42,6 +58,10 @@ export function Quiz({ game, event, onFinish }: Props) {
   const startRef = useRef<number | null>(null)
   const jokerBusy = useRef(false)
   const finishRef = useRef(false)
+  const advancedRef = useRef(-1)
+  const nextRef = useRef<() => void>(() => {})
+  const videoRef = useRef<HTMLVideoElement | null>(null)
+  const revealRef = useRef<HTMLVideoElement | null>(null)
 
   const q = game.questions[idx]
 
@@ -59,13 +79,19 @@ export function Quiz({ game, event, onFinish }: Props) {
     }
   }, [])
 
-  // Tüm görselleri baştan yükle
+  // Tüm görselleri baştan yükle; ilk 3 sorunun videolarını da
   useEffect(() => {
-    for (const qq of game.questions) {
+    game.questions.forEach((qq, i) => {
       const im = new Image()
       im.src = qq.imageUrl
-    }
+      if (i < 3) preloadVideo(qq.videoUrl)
+    })
   }, [game])
+
+  // Sırası gelen sonraki videoyu önden yükle
+  useEffect(() => {
+    preloadVideo(game.questions[idx + 1]?.videoUrl ?? null)
+  }, [game, idx])
 
   // Sayfa yenilenirse oyun kaybolur; kullanıcıyı uyar
   useEffect(() => {
@@ -110,6 +136,8 @@ export function Quiz({ game, event, onFinish }: Props) {
     setReveal(null)
     setRemoved([])
     setPercents(null)
+    setVideoFailed(false)
+    setNeedTap(false)
   }, [finish, total])
 
   const answer = useCallback(
@@ -128,16 +156,25 @@ export function Quiz({ game, event, onFinish }: Props) {
           await sleep(400)
         }
       }
-      const r = res ?? { isCorrect: false, correctIndex: -1 }
+      const r: AnswerResult = res ?? { isCorrect: false, correctIndex: -1, revealUrl: null }
+      // Bu soru için tek seferlik "sonrakine geç" (zamanlayıcı, klip sonu ya da dokunma)
+      const forIdx = idxRef.current
+      const next = () => {
+        if (idxRef.current !== forIdx || advancedRef.current === forIdx) return
+        advancedRef.current = forIdx
+        goNext()
+      }
+      nextRef.current = next
       setReveal(r)
       play(r.isCorrect ? sounds?.ding : sounds?.boom)
       setStreak((s) => (r.isCorrect ? s + 1 : 0))
-      setTimeout(goNext, REVEAL_MS)
+      setTimeout(next, r.revealUrl ? REVEAL_VIDEO_MAX_MS : REVEAL_MS)
     },
     [game, goNext, play, sounds],
   )
 
-  // Görsel yüklendiğinde (ya da yüklenemediğinde) sunucuya bildir, sonra süreyi başlat
+  // Görsel yüklendiğinde / kurulum klibi bittiğinde (ya da yüklenemediğinde)
+  // sunucuya bildir, sonra süreyi başlat
   const onImage = (ok: boolean) => {
     if (shownRef.current === q.no) return
     shownRef.current = q.no
@@ -185,6 +222,9 @@ export function Quiz({ game, event, onFinish }: Props) {
   const remaining = startAt === null ? QUESTION_MS : Math.max(0, QUESTION_MS - (now - startAt))
   const level = comboLevel(streak)
   const canAct = startAt !== null && !locked
+  const isVideo = q.mediaType === 'video' && !!q.videoUrl && !videoFailed
+  const prompt = q.prompt ?? (q.mediaType === 'video' ? 'Sırada ne geliyor?' : "Bu meme'in adı ne?")
+  const revealUrl = reveal?.revealUrl ?? null
 
   if (finishing !== 'no') {
     return (
@@ -228,20 +268,82 @@ export function Quiz({ game, event, onFinish }: Props) {
         <div className="timer-fill" style={{ width: `${(remaining / QUESTION_MS) * 100}%` }} />
       </div>
 
+      <p className="quiz-prompt">{prompt}</p>
+
       <div className="meme-slot">
-        {img === 'fail' ? <span className="meme-fail">görsel yüklenemedi</span> : null}
-        <img
-          key={q.no}
-          src={q.imageUrl}
-          alt="Meme"
-          style={img === 'fail' ? { display: 'none' } : img === 'loading' ? { opacity: 0 } : undefined}
-          onLoad={() => onImage(true)}
-          onError={() => onImage(false)}
-        />
-        {img === 'loading' ? <span className="muted" style={{ position: 'absolute' }}>Yükleniyor…</span> : null}
+        {revealUrl ? (
+          <video
+            key={`r${q.no}`}
+            data-testid="reveal-video"
+            ref={(v) => {
+              if (v && revealRef.current !== v) {
+                revealRef.current = v
+                tryPlay(v, () => {})
+              }
+            }}
+            src={revealUrl}
+            poster={q.imageUrl}
+            playsInline
+            preload="auto"
+            onEnded={() => nextRef.current()}
+            onError={() => nextRef.current()}
+            onClick={() => nextRef.current()}
+          />
+        ) : isVideo ? (
+          <>
+            <video
+              key={`v${q.no}`}
+              data-testid="question-video"
+              ref={(v) => {
+                if (v && videoRef.current !== v) {
+                  videoRef.current = v
+                  tryPlay(v, () => setNeedTap(true))
+                }
+              }}
+              src={q.videoUrl ?? undefined}
+              poster={q.imageUrl}
+              playsInline
+              preload="auto"
+              onPlaying={() => setNeedTap(false)}
+              onEnded={() => onImage(true)}
+              onError={() => {
+                setVideoFailed(true)
+                onImage(true)
+              }}
+            />
+            {needTap ? (
+              <button className="btn btn-primary video-tap" onClick={() => tryPlay(videoRef.current, () => {})}>
+                ▶ Oynat
+              </button>
+            ) : null}
+            {startAt !== null && !locked ? (
+              <button className="btn btn-ghost video-replay" onClick={() => {
+                const v = videoRef.current
+                if (!v) return
+                v.currentTime = 0
+                tryPlay(v, () => {})
+              }}>
+                ↻ Tekrar izle
+              </button>
+            ) : null}
+          </>
+        ) : (
+          <>
+            {img === 'fail' ? <span className="meme-fail">görsel yüklenemedi</span> : null}
+            <img
+              key={q.no}
+              src={q.imageUrl}
+              alt="Meme"
+              style={img === 'fail' ? { display: 'none' } : img === 'loading' ? { opacity: 0 } : undefined}
+              onLoad={() => onImage(true)}
+              onError={() => onImage(false)}
+            />
+            {img === 'loading' ? <span className="muted" style={{ position: 'absolute' }}>Yükleniyor…</span> : null}
+          </>
+        )}
       </div>
 
-      <div className="options">
+      <div className={startAt === null && !locked ? 'options options-wait' : 'options'}>
         {q.options.map((o, i) => {
           let cls = 'opt'
           if (removed.includes(i)) cls += ' opt-hidden'
@@ -281,4 +383,15 @@ export function Quiz({ game, event, onFinish }: Props) {
       <Signature sponsorName={event.sponsorName} />
     </div>
   )
+}
+
+const preloaded = new Set<string>()
+function preloadVideo(url: string | null) {
+  if (!url || preloaded.has(url) || typeof document === 'undefined') return
+  preloaded.add(url)
+  const l = document.createElement('link')
+  l.rel = 'preload'
+  l.as = 'video'
+  l.href = url
+  document.head.appendChild(l)
 }
