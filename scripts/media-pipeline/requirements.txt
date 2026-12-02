@@ -1,0 +1,7 @@
+yt-dlp
+faster-whisper
+rapidfuzz
+webvtt-py
+supabase
+python-dotenv
+pytest
