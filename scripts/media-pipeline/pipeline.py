@@ -85,9 +85,20 @@ def download(cand: Candidate) -> tuple[Path, str | None, dict]:
             "subtitleslangs": ["tr", "tr-orig"],
             "subtitlesformat": "vtt",
             "noplaylist": True,
+            "js_runtimes": {"node": {}},
         }
-        with YoutubeDL(opts) as y:
-            info = y.extract_info(cand.url, download=True)
+        from yt_dlp.utils import DownloadError
+
+        try:
+            with YoutubeDL(opts) as y:
+                info = y.extract_info(cand.url, download=True)
+        except DownloadError as e:
+            if "subtitle" not in str(e).lower():
+                raise
+            # altyazı hız sınırına takıldı (429): altyazısız indir, replik Whisper'la bulunur
+            opts.update(writesubtitles=False, writeautomaticsub=False)
+            with YoutubeDL(opts) as y:
+                info = y.extract_info(cand.url, download=True)
         info_p.write_text(json.dumps({k: info.get(k) for k in ("id", "title", "description", "channel", "duration", "webpage_url")}, ensure_ascii=False))
     info = json.loads(info_p.read_text()) if info_p.exists() else {}
     subs = sorted(d.glob("video.tr*.vtt"))
@@ -170,7 +181,7 @@ def process(item: dict, ov: dict, defaults: dict) -> dict:
         try:
             video, vtt, info = download(cand)
         except Exception as e:  # noqa: BLE001
-            r["reasons"].append(f"indirilemedi: {cand.url} ({type(e).__name__})")
+            r["reasons"].append(f"indirilemedi: {cand.url} ({type(e).__name__}: {str(e).splitlines()[0][-80:]})")
             continue
         tried += 1
         m, method = locate(video, vtt, item["line"]) if wants_line else (None, None)
