@@ -229,4 +229,7 @@ body.wasted-effect #root { filter: grayscale(1) contrast(1.1); }
 .admin th, .admin td { border-bottom: 1px solid var(--line); padding: 6px 8px; text-align: left; vertical-align: middle; }
 .admin .thumb { width: 64px; height: 48px; object-fit: cover; border-radius: 6px; }
 .admin nav { display: flex; gap: 12px; margin-bottom: 16px; align-items: center; flex-wrap: wrap; }
-.admin form { display: grid; gap: 8px; max-width: 520px; }
+.admin form { display: grid; gap: 10px; max-width: 560px; }
+.admin label { display: grid; gap: 4px; font-weight: 700; font-size: .9rem; }
+.admin nav a { font-weight: 800; text-decoration: none; color: var(--muted); }
+.admin nav a.active { color: var(--event-primary); }

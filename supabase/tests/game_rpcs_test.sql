@@ -107,6 +107,17 @@ begin
     if sqlerrm not like '%LIMIT_REACHED%' then raise exception 'FAIL: limit_by_name_across_devices (%)', sqlerrm; end if;
   end;
 
+  -- ── bonus_plays_extend_limit (0004) ──────────────────────
+  update players set bonus_plays = 1 where event_id = ev and normalized_name = 'can demir';
+  if get_remaining_plays('test', 'dev-d', null, 'Can Demir') <> 1 then raise exception 'FAIL: bonus_plays_extend_limit (remaining)'; end if;
+  perform start_game('test', 'Delege', null, 'Can Demir', 'dev-d');
+  begin
+    perform start_game('test', 'Delege', null, 'Can Demir', 'dev-e');
+    raise exception 'FAIL: bonus_plays_extend_limit';
+  exception when others then
+    if sqlerrm not like '%LIMIT_REACHED%' then raise exception 'FAIL: bonus_plays_extend_limit (%)', sqlerrm; end if;
+  end;
+
   -- ── free_name_matching_important_person_rejected ─────────
   begin
     perform start_game('test', 'Delege', null, 'ayşe   YILDIZ', 'dev-x');
