@@ -300,6 +300,41 @@ begin
     raise exception 'FAIL: get_event_roles (%)', res -> 'roles';
   end if;
 
+  -- ── video memeler (0005) ─────────────────────────────────
+  -- video_meme_requires_both_clips
+  begin
+    insert into memes (name, category, base_difficulty, image_url, media_type, video_url)
+    values ('__test video eksik', '__c1', 1, 'https://example.com/p.webp', 'video', 'https://example.com/s.mp4');
+    raise exception 'FAIL: video_meme_requires_both_clips';
+  exception when others then
+    if sqlerrm like 'FAIL:%' then raise; end if;
+  end;
+
+  -- tüm test memelerini video yap → her soru video olur
+  update memes set media_type = 'video',
+                   video_url  = 'https://example.com/setup-' || name || '.mp4',
+                   reveal_url = 'https://example.com/reveal-' || name || '.mp4',
+                   prompt     = case when base_difficulty = 1 then 'Özel soru?' end
+   where name like '\_\_test meme %';
+  g := start_game('test', 'Delege', null, 'Video Oyuncu', 'dev-v');
+  s := (g ->> 'session_id')::uuid;
+
+  -- start_game_hides_reveal_url
+  if g::text ilike '%reveal%' then raise exception 'FAIL: start_game_hides_reveal_url'; end if;
+  if (g -> 'questions' -> 0 ->> 'media_type') <> 'video' or (g -> 'questions' -> 0 ->> 'video_url') not like '%setup-%' then
+    raise exception 'FAIL: start_game_returns_video_fields (%)', g -> 'questions' -> 0;
+  end if;
+  if (g -> 'questions' -> 0 ->> 'prompt') <> 'Özel soru?' then raise exception 'FAIL: start_game_returns_prompt'; end if;
+
+  -- submit_answer_returns_reveal_url
+  perform mark_shown(s, 1);
+  select correct_index into ci from session_questions where session_id = s and no = 1;
+  res := submit_answer(s, 1, ci);
+  if (res ->> 'reveal_url') not like '%reveal-%' then raise exception 'FAIL: submit_answer_returns_reveal_url (%)', res; end if;
+  -- tekrar gönderimde de döner
+  if (submit_answer(s, 1, ci) ->> 'reveal_url') not like '%reveal-%' then raise exception 'FAIL: submit_answer_returns_reveal_url_idempotent'; end if;
+  update memes set media_type = 'image', video_url = null, reveal_url = null, prompt = null where name like '\_\_test meme %';
+
   -- ── start_game_backfills_bands ───────────────────────────
   delete from memes where name like '\_\_test meme %' and base_difficulty = 3;
   g := start_game('test', 'Delege', null, 'Ece Bant', 'dev-e');
