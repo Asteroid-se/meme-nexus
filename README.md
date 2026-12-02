@@ -55,6 +55,10 @@ Migration'ları sırayla Supabase SQL Editor'da çalıştır (ya da Supabase MCP
 3. `supabase/migrations/0002_seed_eral.sql`: ERAL MUN 2026 etkinliği, roller, kişiler
    (`normalize_name` fonksiyonunu kullandığı için 0003'ten **sonra** çalışmalı)
 4. `supabase/migrations/0004_bonus_plays.sql`: "+1 hak ver" ve panel istatistikleri
+5. `supabase/migrations/0005_video_memes.sql`: video memeler (kurulum + cevap klibi)
+6. `supabase/migrations/0006_needs_review.sql`: medya hattının "incele" işaretleri
+7. `supabase/migrations/0007_storage_no_listing.sql`: kovalar yalnız admin'e listelenir
+   (cevap klipleri tahmin edilemesin)
 
 Testler: `supabase/tests/game_rpcs_test.sql` dosyasının tamamını SQL Editor'da
 çalıştır. Her şey bir transaction içinde geri alınır; sonuçta `ALL PASS`
@@ -79,6 +83,33 @@ Panel → Memeler:
   Zorluk 1/2/3 ve karıştırıcıları seç. Türk meme adayları için:
   `docs/meme-seed-tr.md`.
 - Oyunun başlayabilmesi için her zorluk bandında **en az 4 aktif meme** olmalı.
+- **Video meme**: Tür → Video. İki mp4 klip (H.264, her biri ≤ 8 sn ve ≤ 2 MB):
+  *kurulum* replikten hemen önce biter, *cevap* repliğin kendisi. Poster boş
+  bırakılırsa kurulum klibinin ilk karesi kullanılır. **Test et** iki klibi
+  oyuncunun göreceği sırayla oynatır.
+- **İncele (n)**: medya hattının emin olamadığı memeler. Klibi test et;
+  doğruysa **Onayla** (aktif olur), yanlışsa hattı düzelt (aşağıda).
+
+### Medya hattı (yalnız yerel bilgisayarda)
+
+`scripts/media-pipeline/manifest.json` içindeki memeler için YouTube'da videoyu
+bulur, repliğin saniyesini altyazıdan ya da Whisper'dan çıkarır, klipleri ve
+posteri üretip Supabase'e yükler. Emin olmadıklarını pasif + "incele" olarak
+işaretler. Plan: `docs/superpowers/plans/2026-12-03-meme-nexus-v2-medya-hatti-ek.md`.
+
+```bash
+cd scripts/media-pipeline
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt   # bir kez
+echo 'SUPABASE_SERVICE_ROLE_KEY=...' > .env.local                       # asla commit etme
+python pipeline.py run                     # tümü (önbellek: cache/)
+python pipeline.py run --only id1,id2      # seçilenler
+python pipeline.py run --dry-run           # yüklemeden, dosyalar out/ altında
+python pipeline.py report                  # out/report.md'yi yeniden yaz
+```
+
+Düzeltme: `overrides.json` → `{"<id>": {"url": "https://youtu.be/…", "t": 12.4}}`
+(`t` verilirse saniye doğrulanmış sayılır), `{"<id>": {"skip": true}}` atlar.
+Sonra `run --only <id>`. Testler: `.venv/bin/python -m pytest tests`.
 
 ### Yeni etkinlik ekleme (şimdilik SQL ile)
 
