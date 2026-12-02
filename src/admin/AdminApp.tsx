@@ -20,12 +20,16 @@ export default function AdminApp() {
         return
       }
       setAuth({ kind: 'in', session, admin: null })
-      void supabase.rpc('is_admin').then(({ data }) => {
-        if (alive) setAuth({ kind: 'in', session, admin: data === true })
-      })
+      supabase
+        .rpc('is_admin')
+        .then(({ data, error }) => {
+          if (alive) setAuth({ kind: 'in', session, admin: error ? false : data === true })
+        })
     }
     void supabase.auth.getSession().then(({ data }) => apply(data.session))
-    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => apply(session))
+    const { data: sub } = supabase.auth.onAuthStateChange((_e, session) => {
+      setTimeout(() => apply(session), 0)
+    })
     return () => {
       alive = false
       sub.subscription.unsubscribe()
