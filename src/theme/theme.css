@@ -239,3 +239,10 @@ body.wasted-effect #root { filter: grayscale(1) contrast(1.1); }
 .admin label { display: grid; gap: 4px; font-weight: 700; font-size: .9rem; }
 .admin nav a { font-weight: 800; text-decoration: none; color: var(--muted); }
 .admin nav a.active { color: var(--event-primary); }
+
+/* ── Panel: medya hattı ────────────────────────────── */
+.btn-sm { min-height: 36px; padding: 4px 10px; font-size: .85rem; margin-right: 4px; }
+.review-badge { margin-left: 6px; padding: 1px 6px; border-radius: 6px; background: #FFE8C2; color: #8A4B00; font-size: .7rem; font-weight: 800; }
+.pipeline-note { color: var(--muted); font-size: .72rem; max-width: 360px; word-break: break-all; }
+.clip-preview { display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px; padding: 12px; border: 2px solid var(--line); border-radius: 16px; max-width: 420px; }
+.clip-preview video { width: 100%; border-radius: 10px; background: #000; }

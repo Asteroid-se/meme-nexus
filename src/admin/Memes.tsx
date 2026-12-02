@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { supabase } from '../lib/supabase'
+import { clipDuration, clipProblem, firstFrameWebp } from '../lib/video'
 
 type Meme = {
   id: string
@@ -8,6 +9,12 @@ type Meme = {
   base_difficulty: number
   image_url: string
   is_active: boolean
+  media_type: 'image' | 'video'
+  video_url: string | null
+  reveal_url: string | null
+  prompt: string | null
+  needs_review: boolean
+  pipeline_note: string | null
 }
 type Stat = { answers: number; correct: number }
 type Draft = {
@@ -19,9 +26,30 @@ type Draft = {
   is_active: boolean
   confusers: string[]
   file: File | null
+  media_type: 'image' | 'video'
+  video_url: string
+  reveal_url: string
+  prompt: string
+  setupFile: File | null
+  revealFile: File | null
 }
 
-const EMPTY: Draft = { id: null, name: '', category: 'global', base_difficulty: 2, image_url: '', is_active: true, confusers: [], file: null }
+const EMPTY: Draft = {
+  id: null, name: '', category: 'global', base_difficulty: 2, image_url: '', is_active: true, confusers: [], file: null,
+  media_type: 'image', video_url: '', reveal_url: '', prompt: '', setupFile: null, revealFile: null,
+}
+const COLS = 'id,name,category,base_difficulty,image_url,is_active,media_type,video_url,reveal_url,prompt,needs_review,pipeline_note'
+
+async function uploadTo(path: string, body: Blob, contentType: string) {
+  const up = await supabase.storage.from('memes').upload(path, body, { contentType, upsert: true })
+  if (up.error) throw up.error
+  return supabase.storage.from('memes').getPublicUrl(path).data.publicUrl
+}
+
+async function checkClip(file: File, label: string) {
+  const problem = clipProblem(file, await clipDuration(file).catch(() => NaN))
+  if (problem) throw new Error(`${label}: ${problem}`)
+}
 const DIFF = ['', 'kolay', 'orta', 'zor']
 
 // İçerik kuralı: politikacı / siyasi olay / lise öğrencisine uygun olmayan şablonlar içe aktarılmaz.
@@ -43,7 +71,7 @@ async function resizeToWebp(file: File, maxW = 720): Promise<Blob> {
 
 async function fetchMemes() {
   const [{ data: m, error }, { data: s }] = await Promise.all([
-    supabase.from('memes').select('id,name,category,base_difficulty,image_url,is_active').order('base_difficulty').order('name'),
+    supabase.from('memes').select(COLS).order('base_difficulty').order('name'),
     supabase.rpc('meme_stats'),
   ])
   const stats: Record<string, Stat> = {}
@@ -58,6 +86,8 @@ export function Memes() {
   const [msg, setMsg] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [filter, setFilter] = useState('')
+  const [view, setView] = useState<'all' | 'review'>('all')
+  const [preview, setPreview] = useState<Meme | null>(null)
 
   const apply = useCallback((r: Awaited<ReturnType<typeof fetchMemes>>) => {
     if (r.error) setMsg('Memeler yüklenemedi: ' + r.error)
@@ -83,7 +113,16 @@ export function Memes() {
 
   async function edit(m: Meme) {
     const { data } = await supabase.from('meme_confusers').select('confuser_id').eq('meme_id', m.id)
-    setDraft({ ...m, confusers: (data ?? []).map((r) => r.confuser_id as string), file: null })
+    setDraft({
+      ...m,
+      video_url: m.video_url ?? '',
+      reveal_url: m.reveal_url ?? '',
+      prompt: m.prompt ?? '',
+      confusers: (data ?? []).map((r) => r.confuser_id as string),
+      file: null,
+      setupFile: null,
+      revealFile: null,
+    })
     setMsg(null)
   }
 
@@ -91,24 +130,39 @@ export function Memes() {
     e.preventDefault()
     if (!draft) return
     if (!draft.name.trim()) return setMsg('İsim gerekli.')
-    if (!draft.file && !draft.image_url.trim()) return setMsg('Görsel yükle ya da URL gir.')
+    const video = draft.media_type === 'video'
+    if (video) {
+      if (!draft.setupFile && !draft.video_url.trim()) return setMsg('Kurulum klibini yükle.')
+      if (!draft.revealFile && !draft.reveal_url.trim()) return setMsg('Cevap klibini yükle.')
+    } else if (!draft.file && !draft.image_url.trim()) return setMsg('Görsel yükle ya da URL gir.')
     setBusy(true)
     setMsg(null)
     try {
+      if (draft.setupFile) await checkClip(draft.setupFile, 'Kurulum klibi')
+      if (draft.revealFile) await checkClip(draft.revealFile, 'Cevap klibi')
+      const folder = draft.id ?? crypto.randomUUID()
+      const v = Date.now().toString(36) // önbellek kırıcı: aynı yola tekrar yüklenince eski klip görünmesin
       let image_url = draft.image_url.trim()
+      let video_url = draft.video_url.trim() || null
+      let reveal_url = draft.reveal_url.trim() || null
       if (draft.file) {
-        const blob = await resizeToWebp(draft.file)
-        const path = `${crypto.randomUUID()}.webp`
-        const up = await supabase.storage.from('memes').upload(path, blob, { contentType: 'image/webp', upsert: false })
-        if (up.error) throw up.error
-        image_url = supabase.storage.from('memes').getPublicUrl(path).data.publicUrl
+        image_url = await uploadTo(`${folder}/${video ? 'poster' : 'image'}-${v}.webp`, await resizeToWebp(draft.file), 'image/webp')
+      } else if (video && draft.setupFile && !image_url) {
+        image_url = await uploadTo(`${folder}/poster-${v}.webp`, await firstFrameWebp(draft.setupFile), 'image/webp')
       }
+      if (video && draft.setupFile) video_url = await uploadTo(`${folder}/setup-${v}.mp4`, draft.setupFile, 'video/mp4')
+      if (video && draft.revealFile) reveal_url = await uploadTo(`${folder}/reveal-${crypto.randomUUID()}.mp4`, draft.revealFile, 'video/mp4')
+      if (!image_url) throw new Error('Poster yok — poster yükle ya da kurulum klibini yeniden seç.')
       const row = {
         name: draft.name.trim(),
         category: draft.category.trim() || 'global',
         base_difficulty: draft.base_difficulty,
         image_url,
         is_active: draft.is_active,
+        media_type: draft.media_type,
+        video_url: video ? video_url : null,
+        reveal_url: video ? reveal_url : null,
+        prompt: draft.prompt.trim() || null,
       }
       let id = draft.id
       if (id) {
@@ -167,7 +221,18 @@ export function Memes() {
     await load()
   }
 
-  const shown = memes.filter((m) => !filter || m.name.toLocaleLowerCase('tr').includes(filter.toLocaleLowerCase('tr')))
+  async function approve(m: Meme) {
+    const { error } = await supabase.from('memes').update({ needs_review: false, is_active: true }).eq('id', m.id)
+    setMsg(error ? 'Onaylanamadı: ' + error.message : `Onaylandı: ${m.name}`)
+    await load()
+  }
+
+  const reviewCount = memes.filter((m) => m.needs_review).length
+  const shown = memes.filter(
+    (m) =>
+      (view === 'all' || m.needs_review) &&
+      (!filter || m.name.toLocaleLowerCase('tr').includes(filter.toLocaleLowerCase('tr'))),
+  )
 
   return (
     <section>
@@ -182,9 +247,13 @@ export function Memes() {
         <button className="btn" onClick={() => void importImgflip()} disabled={busy}>
           imgflip'ten içe aktar
         </button>
+        <button className={'btn' + (view === 'review' ? ' btn-primary' : '')} onClick={() => setView(view === 'review' ? 'all' : 'review')}>
+          İncele ({reviewCount})
+        </button>
         <input className="input" style={{ maxWidth: 260 }} placeholder="Ara…" value={filter} onChange={(e) => setFilter(e.target.value)} />
       </div>
       {msg ? <p className="error-text">{msg}</p> : null}
+      {preview ? <ClipPreview meme={preview} onClose={() => setPreview(null)} /> : null}
 
       {draft ? (
         <form onSubmit={save} style={{ marginBottom: 24, padding: 16, border: '2px solid var(--line)', borderRadius: 16 }}>
@@ -220,7 +289,34 @@ export function Memes() {
             </select>
           </label>
           <label>
-            Görsel yükle (720px WebP'ye küçültülür)
+            Tür
+            <select
+              className="input"
+              value={draft.media_type}
+              onChange={(e) => setDraft({ ...draft, media_type: e.target.value as Draft['media_type'] })}
+            >
+              <option value="image">Resim</option>
+              <option value="video">Video</option>
+            </select>
+          </label>
+          {draft.media_type === 'video' ? (
+            <>
+              <label>
+                Kurulum klibi (replikten önce biter) — mp4, ≤ 8 sn, ≤ 2 MB {draft.video_url && !draft.setupFile ? '· yüklü ✓' : ''}
+                <input type="file" accept="video/mp4" onChange={(e) => setDraft({ ...draft, setupFile: e.target.files?.[0] ?? null })} />
+              </label>
+              <label>
+                Cevap klibi (replik) — mp4, ≤ 8 sn, ≤ 2 MB {draft.reveal_url && !draft.revealFile ? '· yüklü ✓' : ''}
+                <input type="file" accept="video/mp4" onChange={(e) => setDraft({ ...draft, revealFile: e.target.files?.[0] ?? null })} />
+              </label>
+            </>
+          ) : null}
+          <label>
+            Soru metni (boşsa: {draft.media_type === 'video' ? '“Sırada ne geliyor?”' : '“Bu meme\'in adı ne?”'})
+            <input className="input" value={draft.prompt} onChange={(e) => setDraft({ ...draft, prompt: e.target.value })} />
+          </label>
+          <label>
+            {draft.media_type === 'video' ? 'Poster (boşsa kurulum klibinin ilk karesi)' : "Görsel yükle (720px WebP'ye küçültülür)"}
             <input type="file" accept="image/*" onChange={(e) => setDraft({ ...draft, file: e.target.files?.[0] ?? null })} />
           </label>
           <label>
@@ -278,11 +374,16 @@ export function Memes() {
           {shown.map((m) => {
             const st = stats[m.id]
             return (
-              <tr key={m.id} style={{ opacity: m.is_active ? 1 : 0.45 }}>
+              <tr key={m.id} style={{ opacity: m.is_active || m.needs_review ? 1 : 0.45 }}>
                 <td>
                   <img className="thumb" src={m.image_url} alt="" loading="lazy" />
                 </td>
-                <td>{m.name}</td>
+                <td>
+                  {m.media_type === 'video' ? '🎬 ' : ''}
+                  {m.name}
+                  {m.needs_review ? <span className="review-badge">incele</span> : null}
+                  {m.pipeline_note ? <div className="pipeline-note">{m.pipeline_note}</div> : null}
+                </td>
                 <td>{m.category}</td>
                 <td>{DIFF[m.base_difficulty]}</td>
                 <td>
@@ -290,8 +391,18 @@ export function Memes() {
                 </td>
                 <td>{st?.answers ?? 0}</td>
                 <td>{st && st.answers ? Math.round((st.correct / st.answers) * 100) + '%' : '–'}</td>
-                <td>
-                  <button className="btn btn-ghost" style={{ minHeight: 36, padding: '4px 10px' }} onClick={() => void edit(m)}>
+                <td style={{ whiteSpace: 'nowrap' }}>
+                  {m.media_type === 'video' ? (
+                    <button className="btn btn-ghost btn-sm" onClick={() => setPreview(m)}>
+                      Test et
+                    </button>
+                  ) : null}
+                  {m.needs_review ? (
+                    <button className="btn btn-primary btn-sm" onClick={() => void approve(m)}>
+                      Onayla
+                    </button>
+                  ) : null}
+                  <button className="btn btn-ghost btn-sm" onClick={() => void edit(m)}>
                     Düzenle
                   </button>
                 </td>
@@ -301,5 +412,36 @@ export function Memes() {
         </tbody>
       </table>
     </section>
+  )
+}
+
+/** Kurulum + cevap klibini arka arkaya oynatır: oyuncunun göreceği akış. */
+function ClipPreview({ meme, onClose }: { meme: Meme; onClose: () => void }) {
+  const [part, setPart] = useState<'setup' | 'reveal' | 'done'>('setup')
+  const src = part === 'setup' ? meme.video_url : meme.reveal_url
+  return (
+    <div className="clip-preview">
+      <strong>{meme.name}</strong>
+      <span className="muted">{part === 'setup' ? 'Kurulum' : part === 'reveal' ? 'Cevap' : 'Bitti'}</span>
+      {part !== 'done' && src ? (
+        <video
+          key={part}
+          src={src}
+          poster={meme.image_url}
+          autoPlay
+          controls
+          playsInline
+          onEnded={() => setPart(part === 'setup' ? 'reveal' : 'done')}
+        />
+      ) : null}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <button className="btn btn-sm" onClick={() => setPart('setup')}>
+          Baştan
+        </button>
+        <button className="btn btn-ghost btn-sm" onClick={onClose}>
+          Kapat
+        </button>
+      </div>
+    </div>
   )
 }
