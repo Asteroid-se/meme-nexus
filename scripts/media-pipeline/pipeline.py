@@ -231,7 +231,8 @@ def process(item: dict, ov: dict, defaults: dict) -> dict:
         if setup_s > MAX_SECONDS:
             r["reasons"].append(f"setup_seconds {setup_s} → 8'e kırpıldı")
         (a, b), (c, e) = cut_ranges(t, dur, setup_s, defaults["reveal_seconds"], cut_on)
-        if b - a < 1.0:
+        if b - a < 1.5:
+            r["short_setup"] = True
             r["reasons"].append(f"kurulum çok kısa ({b - a:.1f} sn): replik videonun başında")
         if e - c < 1.0:
             raise RuntimeError(f"cevap klibi çok kısa ({e - c:.1f} sn)")
@@ -248,7 +249,7 @@ def process(item: dict, ov: dict, defaults: dict) -> dict:
 
     conf = decide(media=item["media_type"], cut_on=item.get("cut_on") or "line_start", score=r.get("score"),
                   title_cov=title_cov, override_t=has_t)
-    if r.get("long_video") and conf == "high":
+    if (r.get("long_video") or r.get("short_setup")) and conf == "high":
         conf = "medium"  # uzun videodan seçim: gözle doğrulansın
     fl = flags(conf, hold_inactive=r["hold_inactive"])
     if r["hold_inactive"]:
